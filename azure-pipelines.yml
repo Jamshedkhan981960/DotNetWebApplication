@@ -1,0 +1,106 @@
+# ASP.NET
+# Build and deploy ASP.NET (.NET Framework) Web Application to IIS
+# Squash Merge
+# squash Merge 1
+# FF1
+# FF2
+# SemiLinear 1
+# SemiLinear 2
+
+trigger:
+- none
+
+pool:
+  name: 'Default'  # Your self-hosted agent pool
+
+variables:
+  solution: '**/*.sln'
+#   buildPlatform: 'Any CPU'
+#   buildConfiguration: 'Release'
+#   outputDir: '$(Build.ArtifactStagingDirectory)'
+#   deployPath: 'D:\AzureDevOps\MyWebAPP'  # Physical path of IIS site
+
+stages:
+# ------------------------
+# 🔨 BUILD STAGE
+# ------------------------
+- stage: Build
+  displayName: 'Build Stage'
+  jobs:
+  - job: BuildJob
+    displayName: 'Build ASP.NET Application'
+    steps:
+    
+    - task: SonarQubePrepare@7
+      inputs:
+        SonarQube: 'SonarConnection'
+        scannerMode: 'dotnet'
+        projectKey: 'HelloAzureDevOps'
+        projectName: 'My .NET App'
+
+    - task: VSBuild@1
+      displayName: 'Build .NET Web Application'
+      inputs:
+        solution: '$(solution)'
+        msbuildArgs: '/p:DeployOnBuild=true /p:OutputPath=$(outputDir)'
+        platform: '$(buildPlatform)'
+        configuration: '$(buildConfiguration)'
+
+    # - task: VSTest@2
+    #   displayName: 'Run Unit Tests'
+    #   inputs:
+    #     testSelector: 'testAssemblies'
+    #     testAssemblyVer2: |
+    #       **\*test*.dll
+    #       !**\*TestAdapter.dll
+    #       !**\obj\**
+    #     searchFolder: '$(outputDir)'
+    #     runSettingsFile: ''
+    #     codeCoverageEnabled: true
+    #     platform: '$(buildPlatform)'
+    #     configuration: '$(buildConfiguration)'    
+    
+    - task: SonarQubeAnalyze@7
+      inputs:
+        jdkversion: 'JAVA_HOME'
+        
+    - task: SonarQubePublish@7
+      inputs:
+        pollingTimeoutSec: '300'
+
+    - task: PublishBuildArtifacts@1
+      displayName: 'Publish build artifacts'
+      inputs:
+        PathtoPublish: '$(outputDir)'
+        ArtifactName: 'drop'
+        publishLocation: 'Container'
+
+# ------------------------
+# 🚀 DEPLOY STAGE
+# ------------------------
+- stage: Deploy
+  displayName: 'Deploy to IIS'
+  dependsOn: Build
+  jobs:
+  - deployment: DeployJob
+    displayName: 'Deploy to WinDevOps'
+    environment: 'WinDevOpsEnv'  # 👈 This triggers approval
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: DownloadBuildArtifacts@0
+            displayName: 'Download Build Artifacts'
+            inputs:
+              buildType: 'current'
+              downloadType: 'single'
+              artifactName: 'drop'
+              downloadPath: '$(System.ArtifactsDirectory)'
+
+          - task: CopyFiles@2
+            displayName: 'Copy files to IIS folder'
+            inputs:
+              SourceFolder: '$(System.ArtifactsDirectory)/drop/_PublishedWebsites/HelloAzureDevOpsWeb'
+              Contents: '**'
+              TargetFolder: '$(deployPath)'
+              OverWrite: true
